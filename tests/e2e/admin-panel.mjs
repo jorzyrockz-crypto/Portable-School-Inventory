@@ -152,6 +152,36 @@ try {
   check(await waitNode(() => doc(`schools/${sB}`).pro === null), 'Pro removed');
   await until(b, () => !leaveOn(), 'Leave off again');
 
+  out('8b plans and prices, and a reminder before Pro ends');
+  await ev(b, () => openProSheet());
+  check(await ev(b, () => {
+    const free = document.querySelector('[data-plan-card="free"]'), pro = document.querySelector('[data-plan-card="pro"]');
+    const y = document.querySelector('[data-plan-price="yearly"]'), q = document.querySelector('[data-plan-price="quarterly"]'), m = document.querySelector('[data-plan-price="monthly"]');
+    return !!free && /₱0/.test(free.textContent) && !!pro && !!y && /₱999/.test(y.textContent) && /Best value/.test(y.textContent) &&
+      !!q && /₱329/.test(q.textContent) && /3 months/.test(q.textContent) && !!m && /₱99/.test(m.textContent) && /No payment in the app/.test(pro.textContent);
+  }), 'Pro page: Free (₱0 forever) vs Pro — ₱999 a year (Best value), ₱329 every 3 months, ₱99 a month, payment outside the app');
+  await ev(b, () => closeProSheet());
+  await ev(a, x => { const ms = Date.now() + 5 * 86400000; adminWriteSchool(x, { pro: { untilISO: localISODate(new Date(ms)), untilMs: ms, by: 'test', ms: Date.now() } }, 'test: Pro 5 days'); }, sB);
+  await until(b, () => schoolPro().pro && leaveOn(), 'Pro on again, ending in 5 days');
+  check(await notif(b, /Your school's Pro ends in 7 days/), 'notified on its own: “Your school’s Pro ends in 7 days”');
+  check(await ev(b, () => { const s = document.querySelector('#proStrip [data-pro-strip]'); return !!s && s.dataset.proStrip === '5' && /Pro · 5 days left/.test(s.textContent); }), 'Home: “Pro · 5 days left”');
+  await ev(b, () => { proSet({ ...lastSchoolDoc, pro: { ...lastSchoolDoc.pro, untilMs: Date.now() + 1.5 * 86400000 } }); notifProTrial(Date.now()); });
+  check(await notif(b, /Your school's Pro ends in 2 days/), 'notified: “… ends in 2 days”');
+  await ev(b, () => { proSet({ ...lastSchoolDoc, pro: { ...lastSchoolDoc.pro, untilMs: Date.now() + 0.4 * 86400000 } }); notifProTrial(Date.now()); });
+  check(await notif(b, /Last day of your school's Pro/), 'notified: “Last day of your school’s Pro”');
+  const nP = await ev(b, () => loadNotifs().items.filter(n => /school's Pro/.test(n.title)).length);
+  await ev(b, () => notifProTrial(Date.now()));
+  check(await ev(b, () => loadNotifs().items.filter(n => /school's Pro/.test(n.title)).length) === nP, 'each reminder once');
+  await ev(b, () => { proSet({ ...lastSchoolDoc, pro: { ...lastSchoolDoc.pro, untilMs: Date.now() - 60000 } }); notifProTrial(Date.now()); });
+  check(await ev(b, () => { const s = document.querySelector('#proStrip [data-pro-strip]'); return !!s && s.dataset.proStrip === 'ended' && /Pro ended · view only/.test(s.textContent); }), 'Home: “Pro ended · view only”');
+  check(await notif(b, /Your school's Pro ended/), 'notified: “Your school’s Pro ended”');
+  check(await ev(b, () => featEnded('leave')), 'Leave: view only');
+  await ev(b, () => { proSet({ ...lastSchoolDoc, pro: { ...lastSchoolDoc.pro, untilMs: Date.now() - 15 * 86400000 } }); notifProTrial(Date.now()); });
+  check(await ev(b, () => loadNotifs().items.filter(n => /school's Pro/.test(n.title)).length) === nP + 1, 'ended more than 14 days ago: no new reminder');
+  check(await ev(b, () => !document.querySelector('#proStrip [data-pro-strip]')), 'and the strip is gone');
+  await ev(a, x => adminWriteSchool(x, { pro: null }, 'test: Pro off'), sB);
+  await until(b, () => !leaveOn() && !schoolPro().ended, 'Pro off again');
+
   out('9 Everyone, then Off');
   await ev(a, () => setAdminTab('features'));
   await ev(a, () => document.querySelector('[data-feat-stage="plan:all"]').click());

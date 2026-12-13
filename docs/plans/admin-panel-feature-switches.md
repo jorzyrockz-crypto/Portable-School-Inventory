@@ -1,6 +1,10 @@
 # Plan: Admin panel and feature switches (Testing ES as the admin school)
 
 Status: **A1 built** (Nov 2026): the switches, Pro, the 7-day trial, the Admin panel and More → Pro.
+**A2 built** (Nov 2026): reminders before a paid school's Pro ends (7 days, 2 days, last day, ended),
+the Home strip for Pro ending soon (*Pro · 5 days left* / *Pro ended · view only*), and the plans and
+prices on More → Pro: Free (₱0 forever) vs Pro — ₱99 a month, ₱329 every 3 months, ₱999 a year per
+school (best value). Payment stays outside the app; the page says whom to pay.
 Update (Nov 2026): the Admin panel is a page (Admin in the sidebar: Schools · Features · Activity; More → Admin panel on phones), with a side panel per school, Ending soon (Home card, sidebar count, reminder), sorting, CSV, Pro shortcuts, Give / End trial, and an Activity log. See the README.
 Decisions are in section 10 (answered 2026-11-21); F1 and F2 use the recommended defaults.
 Rollout: built and tested at Testing ES (`97JbEODfGJhWcejYDWhO`), like Leave and the School Calendar.
@@ -88,7 +92,12 @@ schools (or to everyone, for a free feature), with no code change and no new rul
 - **Pro badge:** a Pro feature's page shows a small **Pro** badge at Pro schools.
 - **Free schools: More → Pro** (decided 2026-11-21, F3). A page listing what Pro adds (Leave and
   CS Form 6, leave cards, the School Calendar, and Pro features to come) and whom to contact, with
-  **Try Pro free for 7 days**:
+  **Try Pro free for 7 days**. It also shows the plans like other apps do (A2): a Free card
+  (₱0 forever — what you use today stays free) next to a Pro card (₱99 a month, ₱329 every
+  3 months, ₱999 a year per school, *best value*; no payment in the app — pay the contact, and
+  the school is marked Pro). A school whose paid Pro is ending is reminded 7 days before, 2 days
+  before, on the last day and when it ended (A2), and the Home strip counts down (*Pro · 5 days
+  left*, then *Pro ended · view only* for two weeks):
   - Only the school's property custodian can start it, **once per school**.
   - Every Pro feature at the Pro stage turns on for the whole school (custodian/AO, School Head,
     teachers) for 7 days. A strip in More says *Pro trial · 5 days left*.
@@ -208,7 +217,7 @@ rule, starting at **Testing**.
 | PR | Scope |
 |---|---|
 | **A1** | `appConfig/features` + `schools.pro` + rules `featureOn`/`isPro` + the Admin panel (feature switches, schools list, Make Pro, trials) + More → Pro with the 7-day trial + Leave and Calendar moved to switches + tests. **Publish the rules once.** |
-| A2 (later) | Anything from the follow-ups not in A1 (e.g. reminders before Pro ends, a price/plan page). |
+| **A2 (built)** | Reminders before a paid school's Pro ends (7 days, 2 days, last day, ended — once per stage, like the trial's), the Home strip for Pro ending soon, and plans and prices on More → Pro (Free ₱0 vs Pro ₱99/₱329/₱999 per school, payment outside the app). |
 
 After A1, the School Planning parts (D2 PPAs, D3 prints, D4 monitoring, D5 links) are built behind
 `featureOn('plan')` at Testing, and opened with the switch.
