@@ -11,7 +11,7 @@
   <meta name="format-detection" content="telephone=no">
   <title>CustodianPro – School Inventory &amp; APP-CSE 2027</title>
   <!-- Filled in by `npm run build` (same value as the sw.js cache version). -->
-  <meta name="app-version" content="fbbd292eb059">
+  <meta name="app-version" content="877f6aca4a1b">
   <meta name="application-name" content="CustodianPro">
   <meta name="description" content="School property and supplies inventory for DepEd property custodians and teachers: QR property tags, physical count, ICS/PAR/RIS releases, transfers, year-end COA reports (RPCPPE, RPCSP, IIRUP) and supply requests from teachers’ phones. Free, works offline.">
   <meta name="author" content="CustodianPro">
@@ -16477,21 +16477,40 @@
       const box = document.getElementById('proStrip');
       if (!box) return;
       const ps = schoolPro();
-      const show = isCustodianDevice() && !isIncomingDevice() && !isAdminSchool() && (ps.trial || (ps.ended && Date.now() - ps.endMs < 14 * 86400000));
+      const proSoon = ps.pro && ps.p && ps.p.untilMs > 0 && (ps.p.untilMs - Date.now()) <= 14 * 86400000;
+      const show = isCustodianDevice() && !isIncomingDevice() && !isAdminSchool() && (ps.trial || proSoon || (ps.ended && Date.now() - ps.endMs < 14 * 86400000));
       if (!show) { box.innerHTML = ''; box.classList.add('hidden'); return; }
       box.classList.remove('hidden');
-      const soon = ps.trial && ps.left <= 2;
-      box.innerHTML = `<button type="button" onclick="openProSheet()" data-pro-strip="${ps.trial ? ps.left : 'ended'}" class="w-full text-left rounded-2xl border px-3 py-2.5 flex items-center gap-2.5 ${ps.trial && !soon ? 'bg-amber-50 border-amber-200 text-amber-900' : 'bg-rose-50 border-rose-200 text-rose-900'}">
-          <i class="ph-bold ${ps.trial ? 'ph-crown' : 'ph-lock-simple'} text-lg"></i>
-          <span class="min-w-0 flex-1"><span class="block text-xs font-extrabold">${ps.trial ? `Pro trial · ${plural(ps.left, 'day')} left` : 'Pro trial ended · view only'}</span>
-          <span class="block text-[11px] font-semibold opacity-80">${ps.trial ? `Ends ${featWhen(ps.t.untilMs)}` : 'What you saved stays · get Pro to keep using it'}</span></span>
+      const soon = (ps.trial && ps.left <= 2) || (proSoon && (ps.p.untilMs - Date.now()) <= 2 * 86400000);
+      const days = proSoon ? Math.max(1, Math.ceil((ps.p.untilMs - Date.now()) / 86400000)) : 0;
+      box.innerHTML = `<button type="button" onclick="openProSheet()" data-pro-strip="${ps.trial ? ps.left : proSoon ? days : 'ended'}" class="w-full text-left rounded-2xl border px-3 py-2.5 flex items-center gap-2.5 ${(ps.trial || proSoon) && !soon ? 'bg-amber-50 border-amber-200 text-amber-900' : 'bg-rose-50 border-rose-200 text-rose-900'}">
+          <i class="ph-bold ${ps.trial || proSoon ? 'ph-crown' : 'ph-lock-simple'} text-lg"></i>
+          <span class="min-w-0 flex-1"><span class="block text-xs font-extrabold">${ps.trial ? `Pro trial · ${plural(ps.left, 'day')} left` : proSoon ? `Pro · ${plural(days, 'day')} left` : ps.p ? 'Pro ended · view only' : 'Pro trial ended · view only'}</span>
+          <span class="block text-[11px] font-semibold opacity-80">${ps.trial ? `Ends ${featWhen(ps.t.untilMs)}` : proSoon ? `Ends ${featWhen(ps.p.untilMs)} · tap to renew` : 'What you saved stays · get Pro to keep using it'}</span></span>
           <i class="ph-bold ph-caret-right"></i></button>`;
     }
 
-    // ---- Reminders: 2 days before the trial ends, on the last day, and when it ended ------------
+    // ---- Reminders: before Pro or the trial ends, on the last day, and when it ended ------------
     function notifProTrial(now) {
       if (!isCustodianDevice() || isViewOnly() || isAssistant() || !cloud.user || !notifScope() || isAdminSchool()) return;
       const ps = schoolPro();
+      // Paid Pro with an end date: 7 days and 2 days before, on the last day, and when it ended
+      if (ps.p && ps.p.untilMs > 0) {
+        const leftMs = ps.p.untilMs - now;
+        const stage = leftMs <= 0 ? 4 : leftMs <= 86400000 ? 3 : leftMs <= 2 * 86400000 ? 2 : leftMs <= 7 * 86400000 ? 1 : 0;
+        const key = 'pe:' + ps.p.untilMs;
+        const st0 = loadNotifs();
+        if (stage && !(stage === 4 && now - ps.p.untilMs > 14 * 86400000) && (st0.seen[key] || 0) < stage) {
+          st0.seen[key] = stage;
+          saveNotifs();
+          const names = proFeatures().map(f => f.label).join(', ') || 'Pro features';
+          const contact = (featCfg && featCfg.contact) || 'the property custodian of Testing ES, who runs this app';
+          addNotif(stage === 4
+            ? { title: "Your school's Pro ended", body: `${names} are view only now. To renew Pro, contact ${contact}.`, icon: 'ph-lock-simple', tone: 'rose', go: 'pro' }
+            : { title: stage === 3 ? "Last day of your school's Pro" : `Your school's Pro ends in ${stage === 2 ? 2 : 7} days`, body: `Ends ${featWhen(ps.p.untilMs)} · then ${names} become view only. To renew, contact ${contact}.`, icon: 'ph-crown', tone: stage >= 3 ? 'rose' : 'amber', go: 'pro' });
+        }
+        if (ps.pro) return;
+      }
       if (!ps.t || ps.pro) return;
       const leftMs = ps.t.untilMs - now;
       const stage = leftMs <= 0 ? 3 : leftMs <= 86400000 ? 2 : leftMs <= 2 * 86400000 ? 1 : 0;
@@ -16544,6 +16563,30 @@
           <ul class="rounded-2xl bg-white border border-slate-200 divide-y divide-slate-100 overflow-hidden">${feats}
             <li class="flex items-center gap-3 px-3 py-2.5"><span class="w-8 h-8 shrink-0 rounded-lg bg-violet-50 text-violet-700 flex items-center justify-center"><i class="ph-bold ph-sparkle"></i></span><span class="text-xs font-bold text-slate-700">New features as they come</span></li>
           </ul>
+        </div>
+        <div>
+          <p class="text-[11px] font-bold uppercase tracking-wider text-slate-500 px-1 mb-1.5">Plans and prices</p>
+          <div class="grid sm:grid-cols-2 gap-2">
+            <div class="rounded-2xl bg-white border border-slate-200 p-3" data-plan-card="free">
+              <p class="text-sm font-extrabold text-slate-900">Free</p>
+              <p class="text-xl font-extrabold text-slate-900 mt-0.5">₱0 <span class="text-[11px] font-semibold text-slate-500">forever · per school</span></p>
+              <p class="text-[11px] text-slate-500 mt-1">Inventory and QR labels · supply requests and Purchase Requests · books and the library · the government forms · works offline. What you use today stays free.</p>
+            </div>
+            <div class="rounded-2xl bg-white border-2 border-amber-300 p-3" data-plan-card="pro">
+              <p class="text-sm font-extrabold text-slate-900 flex items-center gap-1.5"><i class="ph-bold ph-crown text-amber-500"></i>Pro <span class="text-[11px] font-semibold text-slate-500">per school</span></p>
+              <div class="rounded-xl bg-amber-50 border border-amber-200 px-2.5 py-1.5 flex items-baseline gap-2 mt-1" data-plan-price="yearly">
+                <span class="text-base font-extrabold text-slate-900">₱999</span><span class="text-[11px] font-semibold text-slate-600">a year</span>
+                <span class="ml-auto text-[10px] font-extrabold uppercase tracking-wide text-amber-700">Best value</span>
+              </div>
+              <div class="px-2.5 py-1 flex items-baseline gap-2" data-plan-price="quarterly">
+                <span class="text-sm font-extrabold text-slate-900">₱329</span><span class="text-[11px] font-semibold text-slate-600">every 3 months</span>
+              </div>
+              <div class="px-2.5 py-1 flex items-baseline gap-2" data-plan-price="monthly">
+                <span class="text-sm font-extrabold text-slate-900">₱99</span><span class="text-[11px] font-semibold text-slate-600">a month</span>
+              </div>
+              <p class="text-[11px] text-slate-500">No payment in the app — pay ${featE(contact)} and your school is marked Pro here.</p>
+            </div>
+          </div>
         </div>
         ${canTry ? `<button type="button" onclick="proStartTrial()" id="proTrialBtn" class="w-full h-14 rounded-2xl bg-amber-500 hover:bg-amber-600 text-white text-base font-extrabold flex items-center justify-center gap-2 shadow-md shadow-amber-500/20"><i class="ph-bold ph-crown text-xl"></i> Try Pro free for ${TRIAL_DAYS} days</button>
           <p class="text-[11px] text-slate-500 px-1">Once per school. No payment in the app. When the trial ends, what you saved stays, view only.</p>`
@@ -23335,7 +23378,6 @@
       const period = countPeriod(now);
       const units = allTaggedUnits().filter(x => !x.unit.lostMs);
       const counted = units.filter(x => (x.unit.seen || 0) >= period.start).length;
-      const remaining = Math.max(0, units.length - counted);
       const head = isCustodianDevice() && cloud.user ? currentHead() : null;
       const countAp = apLatest('count', period.asAt);
       const sec = (icon, title, inner, attr = '') => `
@@ -23357,10 +23399,10 @@
         else countStatus = `<p class="text-xs font-bold text-emerald-700 flex items-center gap-1" data-ye-count="approved"><i class="ph-bold ph-seal-check"></i> Approved by ${escapeHTML(apStamp(countAp))} · shown on the printed report</p>`;
       } else countStatus = '<p class="text-[11px] text-slate-500">The School Head signs the printed report (Approved by). Once your School Head joins the app, you can send it to them here.</p>';
       let html = sec('ph-clipboard-text', `${period.label} · as at ${escapeHTML(formatShortDate(period.asAt + 'T00:00:00'))}`, `
-          <p class="text-xs text-slate-600">${period.open ? `Counting now: <b data-ye-counted>${counted} of ${units.length}</b> tagged units checked since ${escapeHTML(formatShortDate(period.start))} (${pct}%). ${remaining ? `<b>${remaining} ${remaining === 1 ? 'unit remains' : 'units remain'}</b> to check.` : 'All tagged units checked.'}` : `Starts ${escapeHTML(formatShortDate(period.start))}. Scan the QR labels or use Count on Home; the report is built from the counts.`}</p>
+          <p class="text-xs text-slate-600">${period.open ? `Counting now: <b data-ye-counted>${counted} of ${units.length}</b> tagged units checked since ${escapeHTML(formatShortDate(period.start))} (${pct}%).` : `Starts ${escapeHTML(formatShortDate(period.start))}. Scan the QR labels or use Count on Home; the report is built from the counts.`}</p>
           ${period.open && units.length ? `<div class="h-2 rounded-full bg-slate-100 overflow-hidden"><div class="h-full bg-brand-600" style="width:${pct}%"></div></div>` : ''}
           <div class="grid grid-cols-2 gap-2">
-            <button onclick="closeYearEnd(); startCount()" class="h-10 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-bold text-slate-700 flex items-center justify-center gap-1.5"><i class="ph-bold ph-check-square"></i> ${period.open ? 'Continue count' : 'Count now'}</button>
+            <button onclick="closeYearEnd(); startCount()" class="h-10 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-bold text-slate-700 flex items-center justify-center gap-1.5"><i class="ph-bold ph-check-square"></i> Count now</button>
             <button onclick="closeYearEnd(); openCoa(); coaGo('count')" class="h-10 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-bold text-slate-700 flex items-center justify-center gap-1.5"><i class="ph-bold ph-printer"></i> RPCPPE / RPCSP</button>
           </div>
           ${countStatus}`, 'data-ye-section="count"');
@@ -23438,16 +23480,6 @@
       const period = countPeriod();
       const data = countReportData(period);
       const committee = committeeList();
-      const tagged = allTaggedUnits().filter(x => !x.unit.lostMs);
-      const unchecked = tagged.filter(x => (x.unit.seen || 0) < period.start).length;
-      const review = [
-        `${period.label} · as at ${formatShortDate(period.asAt + 'T00:00:00')}`,
-        `PPE: ${data.ppe.found} of ${data.ppe.card} found`,
-        `Semi-expendable: ${data.sep.found} of ${data.sep.card} found`,
-        `${unchecked} tagged ${unchecked === 1 ? 'unit has' : 'units have'} not been checked yet.`,
-        committee.length ? `Inventory Committee: ${committee.join(', ')}` : 'No Inventory Committee names entered.'
-      ].join('\n');
-      if (!confirm(`Review before sending to ${currentHead().name}:\n\n${review}\n\nSend this count report for approval?`)) return;
       const line = (t, label) => ({ desc: `${label}: ${data[t].found} of ${data[t].card} found${data[t].missing.length ? ` · not found: ${data[t].missing.slice(0, 12).join(', ')}${data[t].missing.length > 12 ? ` +${data[t].missing.length - 12} more` : ''}` : ''}`.slice(0, 200), qty: data[t].found, unit: `of ${data[t].card}` });
       const lines = [line('ppe', 'PPE (RPCPPE)'), line('sep', 'Semi-expendable (RPCSP)')].filter((l, i) => data[i ? 'sep' : 'ppe'].card > 0);
       const id = submitApproval('count', period.asAt, {
@@ -34108,10 +34140,10 @@ ${sheet.merges && sheet.merges.length ? `<mergeCells count="${sheet.merges.lengt
 
     // Newest first. Add an entry when a release changes something people will notice.
     const WHATS_NEW = [
-      { id: '2026-11-count-review', date: 'Nov 2026', title: 'Year-end count: clearer progress and a review before sending', points: [
-        'Year-end & reminders shows how many tagged units are still to check, and the action changes to Continue count when a count is underway.',
-        'Before sending a physical count report to the School Head, review the PPE and semi-expendable totals, unchecked tagged units and Inventory Committee names. You can cancel and keep counting or editing.'
-      ] },
+      { id: '2026-11-pro-plans', date: 'Nov 2026', title: 'Pro plans and prices, and a reminder before Pro ends', points: [
+        'More → Pro now shows the plans like other apps: Free (₱0 forever — what you use today stays free) and Pro at ₱99 a month, ₱329 every 3 months or ₱999 a year, per school. Payment stays outside the app.',
+        "A school whose Pro is ending is reminded 7 days before, 2 days before and on the last day — before, that was only for the free trial. When Pro ends, what you saved stays, view only.",
+      ], icon: 'ph-crown' },
       { id: '2026-11-attendance', date: 'Nov 2026', title: 'Attendance: who is in today', points: [
         'On class days the app now asks everyone once: present, on official business, or filing a leave. One tap and the time is recorded.',
         "The School Head's phone shows who's in, who's on leave and who still has to sign in, with one tap to mark present, on official business, absent or a service-credit day.",
