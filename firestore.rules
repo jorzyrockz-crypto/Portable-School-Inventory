@@ -106,9 +106,11 @@ service cloud.firestore {
     // in their 7-day trial) or 'all'. A school whose Pro or trial ended reads its records (view only).
     function adminSchool() { return '97JbEODfGJhWcejYDWhO'; }
     function isAdmin() { return isCustodian(adminSchool()); }
+    // Books & Library and Government forms start at Everyone (free); the rest start at Testing.
+    function featureDef(name) { return name in ['books', 'forms'] ? 'all' : 'testing'; }
     function featureStage(name) {
-      return !exists(/databases/$(database)/documents/appConfig/features) ? 'testing'
-        : get(/databases/$(database)/documents/appConfig/features).data.get(name, {}).get('stage', 'testing');
+      return !exists(/databases/$(database)/documents/appConfig/features) ? featureDef(name)
+        : get(/databases/$(database)/documents/appConfig/features).data.get(name, {}).get('stage', featureDef(name));
     }
     function isPro(schoolId) {
       let d = schoolDoc(schoolId);
@@ -137,6 +139,9 @@ service cloud.firestore {
     // Teacher attendance (School Planning pilot, part E).
     function attendPilot(schoolId) { return featureOn('attend', schoolId); }
     function attendRead(schoolId) { return featureRead('attend', schoolId); }
+    // Books & Library (the 'books' switch).
+    function booksPilot(schoolId) { return featureOn('books', schoolId); }
+    function booksRead(schoolId) { return featureRead('books', schoolId); }
     // A card's photo: the person's Google profile photo (lhN.googleusercontent.com), or empty.
     function googlePhotoOk() {
       return request.resource.data.get('photo', '') == ''
@@ -202,9 +207,12 @@ service cloud.firestore {
     match /appConfig/features {
       allow get: if signedIn();
       allow create, update: if isAdmin()
-        && request.resource.data.keys().hasOnly(['leave', 'plan', 'bg', 'log', 'contact', 'updatedAt'])
+        && request.resource.data.keys().hasOnly(['leave', 'plan', 'attend', 'books', 'forms', 'bg', 'log', 'contact', 'updatedAt'])
         && request.resource.data.get('leave', {}).get('stage', 'testing') in ['off', 'testing', 'pro', 'all']
         && request.resource.data.get('plan', {}).get('stage', 'testing') in ['off', 'testing', 'pro', 'all']
+        && request.resource.data.get('attend', {}).get('stage', 'testing') in ['off', 'testing', 'pro', 'all']
+        && request.resource.data.get('books', {}).get('stage', 'all') in ['off', 'testing', 'pro', 'all']
+        && request.resource.data.get('forms', {}).get('stage', 'all') in ['off', 'testing', 'pro', 'all']
         && request.resource.data.get('bg', {}).get('stage', 'pro') in ['off', 'testing', 'pro', 'all']
         && request.resource.data.get('log', []) is list && request.resource.data.get('log', []).size() <= 100
         && shortText(request.resource.data.get('contact', ''), 200);
@@ -665,32 +673,32 @@ service cloud.firestore {
       // places are what every active teacher reads: titles, how many copies, where, and who
       // borrowed them; never learner names. The School Head reads them too (Items · Books).
       match /books/{bookId} {
-        allow read: if canView(schoolId) || isLibrarian(schoolId);
-        allow create, update: if bookStaff(schoolId);
+        allow read: if booksRead(schoolId) && (canView(schoolId) || isLibrarian(schoolId));
+        allow create, update: if booksPilot(schoolId) && bookStaff(schoolId);
         allow delete: if isCustodian(schoolId);   // Reset app only
       }
       match /bookMeta/{docId} {
-        allow read: if canView(schoolId) || isMember(schoolId) || isHead(schoolId);
-        allow create, update: if bookStaff(schoolId) && docId == 'places';
+        allow read: if booksRead(schoolId) && (canView(schoolId) || isMember(schoolId) || isHead(schoolId));
+        allow create, update: if booksPilot(schoolId) && bookStaff(schoolId) && docId == 'places';
         allow delete: if isCustodian(schoolId);   // Reset app only
       }
       match /bookIndex/{n} {
-        allow read: if canView(schoolId) || isMember(schoolId) || isHead(schoolId);
-        allow create, update: if bookStaff(schoolId) && n.matches('^[0-9]{1,3}$');
+        allow read: if booksRead(schoolId) && (canView(schoolId) || isMember(schoolId) || isHead(schoolId));
+        allow create, update: if booksPilot(schoolId) && bookStaff(schoolId) && n.matches('^[0-9]{1,3}$');
         allow delete: if isCustodian(schoolId);   // Reset app only
       }
       // Books issued to an adviser (toUid): they read it and sign it once ("Received": status
       // 'sent' → 'done', with their name and the time). The librarian moves library books.
       match /bookMoves/{moveId} {
-        allow read: if canView(schoolId) || isLibrarian(schoolId)
-          || (signedIn() && resource.data.toUid == request.auth.uid);
-        allow create: if isStaff(schoolId)
-          || (isLibrarian(schoolId) && request.resource.data.kind in ['move', 'return'] && request.resource.data.get('toUid', '') == '');
-        allow update: if isStaff(schoolId)
+        allow read: if booksRead(schoolId) && (canView(schoolId) || isLibrarian(schoolId)
+          || (signedIn() && resource.data.toUid == request.auth.uid));
+        allow create: if booksPilot(schoolId) && (isStaff(schoolId)
+          || (isLibrarian(schoolId) && request.resource.data.kind in ['move', 'return'] && request.resource.data.get('toUid', '') == ''));
+        allow update: if booksPilot(schoolId) && (isStaff(schoolId)
           || (isMember(schoolId) && resource.data.toUid == request.auth.uid
               && resource.data.status == 'sent' && request.resource.data.status == 'done'
               && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'receivedMs', 'receivedBy', 'updatedAt'])
-              && shortText(request.resource.data.get('receivedBy', ''), 80));
+              && shortText(request.resource.data.get('receivedBy', ''), 80)));
         allow delete: if isCustodian(schoolId);   // Reset app only
       }
       // Borrowing. A teacher asks for themselves ('requested'); the keeper of the copies (keeperUid:
@@ -705,14 +713,14 @@ service cloud.firestore {
             && shortText(d.get('borrowerNote', ''), 80) && shortText(d.get('note', ''), 200)
             && d.get('acc', []) is list && d.get('acc', []).size() <= 100;
         }
-        allow read: if canView(schoolId) || isLibrarian(schoolId)
-          || (signedIn() && (resource.data.borrowerUid == request.auth.uid || resource.data.keeperUid == request.auth.uid));
-        allow create: if (bookStaff(schoolId) && loanOk(request.resource.data))
+        allow read: if booksRead(schoolId) && (canView(schoolId) || isLibrarian(schoolId)
+          || (signedIn() && (resource.data.borrowerUid == request.auth.uid || resource.data.keeperUid == request.auth.uid)));
+        allow create: if booksPilot(schoolId) && ((bookStaff(schoolId) && loanOk(request.resource.data))
           || (isMember(schoolId) && loanOk(request.resource.data)
               && request.resource.data.borrowerUid == request.auth.uid
               && request.resource.data.status == 'requested'
-              && request.resource.data.keeperUid != request.auth.uid);
-        allow update: if (bookStaff(schoolId) && loanOk(request.resource.data))
+              && request.resource.data.keeperUid != request.auth.uid));
+        allow update: if booksPilot(schoolId) && ((bookStaff(schoolId) && loanOk(request.resource.data))
           || (isMember(schoolId) && resource.data.keeperUid == request.auth.uid
               && resource.data.borrowerUid != request.auth.uid
               && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'outMs', 'lentBy', 'dueISO', 'decidedNote', 'decidedMs',
@@ -724,7 +732,7 @@ service cloud.firestore {
               && ((resource.data.status == 'requested' && request.resource.data.status == 'cancelled'
                    && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt']))
                   || (resource.data.status == 'out' && request.resource.data.status == 'out'
-                   && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['retSaidMs', 'updatedAt']))));
+                   && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['retSaidMs', 'updatedAt'])))));
         allow delete: if isCustodian(schoolId);   // Reset app only
       }
       // An adviser's class sheet ({schoolYear}_{uid}): the textbooks with their learners, returned,
@@ -903,13 +911,13 @@ service cloud.firestore {
       }
 
       match /classBooks/{classId} {
-        allow read: if canView(schoolId) || (signedIn() && resource.data.uid == request.auth.uid);
-        allow create, update: if isStaff(schoolId)
+        allow read: if booksRead(schoolId) && (canView(schoolId) || (signedIn() && resource.data.uid == request.auth.uid));
+        allow create, update: if booksPilot(schoolId) && (isStaff(schoolId)
           || (isMember(schoolId) && request.resource.data.uid == request.auth.uid
               && classId == request.resource.data.get('sy', '') + '_' + request.auth.uid
               && (resource == null || resource.data.uid == request.auth.uid)
               && request.resource.data.get('learners', []) is list && request.resource.data.get('learners', []).size() <= 80
-              && request.resource.data.get('titles', []) is list && request.resource.data.get('titles', []).size() <= 60);
+              && request.resource.data.get('titles', []) is list && request.resource.data.get('titles', []).size() <= 60));
         allow delete: if isCustodian(schoolId);   // Reset app only
       }
 

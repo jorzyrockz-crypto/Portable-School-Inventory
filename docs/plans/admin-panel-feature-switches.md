@@ -5,6 +5,9 @@ Status: **A1 built** (Nov 2026): the switches, Pro, the 7-day trial, the Admin p
 the Home strip for Pro ending soon (*Pro · 5 days left* / *Pro ended · view only*), and the plans and
 prices on More → Pro: Free (₱0 forever) vs Pro — ₱99 a month, ₱329 every 3 months, ₱999 a year per
 school (best value). Payment stays outside the app; the page says whom to pay.
+Update (Nov 2026): **Books & Library and Government forms have switches too**, starting at
+**Everyone** (free for every school, as today) until the admin moves one to Pro; and the
+**Attendance switch saves** now (it was missing from the write, the rules and the test backend).
 Update (Nov 2026): the Admin panel is a page (Admin in the sidebar: Schools · Features · Activity; More → Admin panel on phones), with a side panel per school, Ending soon (Home card, sidebar count, reminder), sorting, CSV, Pro shortcuts, Give / End trial, and an Activity log. See the README.
 Decisions are in section 10 (answered 2026-11-21); F1 and F2 use the recommended defaults.
 Rollout: built and tested at Testing ES (`97JbEODfGJhWcejYDWhO`), like Leave and the School Calendar.
@@ -36,7 +39,7 @@ schools (or to everyone, for a free feature), with no code change and no new rul
 | Word | Meaning |
 |---|---|
 | **Admin school** | Testing ES (`97JbEODfGJhWcejYDWhO`). It stays a normal school for testing, and its custodian is the app admin. |
-| **Feature** | A part of the app behind a switch: `leave` (Leave + leave cards + ₱250), `plan` (School Calendar, and later PPAs/AIP). Each future feature gets its own key. |
+| **Feature** | A part of the app behind a switch: `leave` (Leave + leave cards + ₱250), `plan` (School Calendar, and later PPAs/AIP), `attend` (Attendance), `books` (Books & Library) and `forms` (Government forms) — the last two start at **Everyone** (free, as today) until the admin moves them. Each future feature gets its own key. |
 | **Pro school** | A school the admin marked Pro, with an optional end date (e.g. the end of the school year it paid for). Set and removed only in the Admin panel. |
 | **Stage** | Where a feature is on: **Off** (nowhere, not even Testing ES), **Testing** (the admin school only), **Pro** (the admin school plus every Pro school), **Everyone** (free for all). |
 | **Kill switch** | Going back a stage (e.g. Everyone → Testing). The data stays; the tabs and pages disappear, and the rules refuse the data, until it is turned on again. |
