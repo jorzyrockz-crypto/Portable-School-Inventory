@@ -11,7 +11,7 @@
   <meta name="format-detection" content="telephone=no">
   <title>CustodianPro – School Inventory &amp; APP-CSE 2027</title>
   <!-- Filled in by `npm run build` (same value as the sw.js cache version). -->
-  <meta name="app-version" content="877f6aca4a1b">
+  <meta name="app-version" content="8b0d6d31a3f9">
   <meta name="application-name" content="CustodianPro">
   <meta name="description" content="School property and supplies inventory for DepEd property custodians and teachers: QR property tags, physical count, ICS/PAR/RIS releases, transfers, year-end COA reports (RPCPPE, RPCSP, IIRUP) and supply requests from teachers’ phones. Free, works offline.">
   <meta name="author" content="CustodianPro">
@@ -1672,7 +1672,7 @@
         <i class="ph-bold ph-chalkboard-teacher text-[22px]"></i>
         <span class="flex items-center gap-1">Teachers <span id="sideTeachCount" class="hidden px-1.5 rounded-full bg-rose-100 text-rose-800 font-mono text-[11px]"></span></span>
       </button>
-      <button onclick="openBooksView()" data-view="BOOKS" class="tab-btn lap-only relative h-16 flex-col items-center justify-center gap-0.5 text-[11px] font-bold transition text-slate-500">
+      <button id="sideBooks" onclick="openBooksView()" data-view="BOOKS" class="tab-btn lap-only relative h-16 flex-col items-center justify-center gap-0.5 text-[11px] font-bold transition text-slate-500">
         <span class="tab-ind absolute top-0 inset-x-6 h-0.5 rounded-full bg-brand-600 opacity-0"></span>
         <i class="ph-bold ph-book-open-text text-[22px]"></i>
         <span class="flex items-center gap-1">Books &amp; Library</span>
@@ -10063,7 +10063,7 @@
       if (outOf.length || low.length) add('slate', 'ph-package', [outOf.length && `${outOf.length === 1 ? '1 supply' : `${outOf.length} supplies`} out of stock`, low.length && `${low.length} low`].filter(Boolean).join(' · '),
         [...outOf, ...low].slice(0, 3).map(i => i.name).join(' · '), 'stock', "switchMainView('ITEMS'); setLedgerFilter('LOW'); window.scrollTo({ top: 0 })");
       const bs = typeof bkDashSummary === 'function' ? bkDashSummary() : null;
-      if (bs && bs.od) add('amber', 'ph-books', `${plural(bs.od, 'library book')} overdue`, 'Books & Library', 'books', "switchMainView('BOOKS')");
+      if (booksOn() && bs && bs.od) add('amber', 'ph-books', `${plural(bs.od, 'library book')} overdue`, 'Books & Library', 'books', "openBooksView()");
       // Leave: its own card on Home (renderHomeLeave)
       return out;
     }
@@ -16329,6 +16329,8 @@
       { key: 'leave', label: 'Leave & CS Form 6', sub: 'Applications, leave cards, ₱250 days', icon: 'ph-calendar-check' },
       { key: 'plan', label: 'School calendar', sub: 'Holidays, events · programs and activities next', icon: 'ph-calendar-dots' },
       { key: 'attend', label: 'Attendance', sub: "The morning sign-in · who's in today · the month", icon: 'ph-hand-pointing' },
+      { key: 'books', label: 'Books & Library', sub: 'Textbooks, lending and the library catalogue', icon: 'ph-book-open-text', def: 'all' },
+      { key: 'forms', label: 'Government forms', sub: 'RPCPPE, RPCSP, PTR, IIRUP and the rest', icon: 'ph-stamp', def: 'all' },
       { key: 'bg', label: 'Your own background', sub: 'Upload a picture for the app and the printed calendar', icon: 'ph-image', def: 'pro' }
     ];
     const featJSON = k => { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } };
@@ -16385,6 +16387,8 @@
     function leaveOn() { return featureOn('leave'); }
     function planOn() { return featureOn('plan'); }
     function attendOn() { return featureOn('attend'); }
+    function booksOn() { return bkLocal() || featureOn('books'); }   // exploring (no account) always has them
+    function formsOn() { return bkLocal() || featureOn('forms'); }
     // Features now Pro (what More → Pro lists)
     const proFeatures = () => FEATURES.filter(f => featStage(f.key) === 'pro');
 
@@ -16414,22 +16418,26 @@
     // A switch, Pro or the trial changed: features start or stop, and the screens follow.
     function featApply() {
       const ps = schoolPro();
-      const sig = [featState('leave'), featState('plan'), featState('attend'), featState('bg'), ps.pro, ps.trial, ps.left, ps.ended, reqRole && reqRole.schoolId].join('|');
+      const sig = [featState('leave'), featState('plan'), featState('attend'), featState('books'), featState('forms'), featState('bg'), ps.pro, ps.trial, ps.left, ps.ended, reqRole && reqRole.schoolId].join('|');
       const changed = sig !== featSig;
       featSig = sig;
       if (changed) {
         try { if (leaveOn()) leaveSync(); else leaveStop(); lvNav(); } catch (e) { console.warn('leave switch', e); }
         try { if (planOn()) calSync(); else calStop(); calNav(); } catch (e) { console.warn('calendar switch', e); }
         try { if (attendOn()) attendSync(); else attendStop(); attendNav(); } catch (e) { console.warn('attendance switch', e); }
+        try { if (booksOn()) bkSubscribe(); else bkStop(); } catch (e) { console.warn('books switch', e); }
         try {
           if (activeMainView === 'LEAVE') { if (leaveOn() && isCustodianDevice()) renderLeaveView(); else switchMainView('HOME'); }
           if (activeMainView === 'CALENDAR') { if (planOn() && isCustodianDevice()) calRender(); else switchMainView('HOME'); }
           if (activeMainView === 'ATTEND') { if (attendNavOk()) renderAttendView(); else switchMainView('HOME'); }
+          if (activeMainView === 'BOOKS') { if (booksOn()) renderBooksView(); else switchMainView('HOME'); }
+          if (isHeadDevice()) renderHeadView();
           renderRequestsEverywhere();
         } catch (e) { console.warn('switch render', e); }
         try { notifProTrial(Date.now()); } catch (e) {}
       }
       proNav();
+      bkFormsNav();
       renderProStrip();
       try { syncPageArt(); renderArtSwitches(); renderBgModal(); } catch (e) {}
       if (proIsOpen()) renderProSheet();
@@ -16447,6 +16455,21 @@
       if (item) item.style.display = cust && reqRole && reqRole.schoolId && !isAdminSchool() ? '' : 'none';
       const tag = document.getElementById('moreProTag');
       if (tag) { const ps = schoolPro(); tag.textContent = ps.pro ? 'Pro' : ps.trial ? `Trial · ${plural(ps.left, 'day')} left` : ps.ended ? 'Ended · view only' : 'Free'; }
+    }
+    // Books & Library and Government forms have switches too (default Everyone). Off for this
+    // school: the menu items and pages go away; what was saved stays (the rules refuse it too).
+    function bkFormsNav() {
+      const bk = booksOn(), fm = formsOn();
+      [['sideBooks', bk], ['moreBooksItem', bk], ['sideForms', fm], ['moreCoaItem', fm], ['coaPanel', fm]].forEach(([id, on]) => {
+        const el = document.getElementById(id); if (el) el.style.display = on ? '' : 'none';
+      });
+      const homeBk = document.querySelector('[data-home-books]');
+      if (homeBk) homeBk.style.display = bk ? '' : 'none';
+    }
+    function featLocked(label, key) {
+      const pro = featStage(key) === 'pro';
+      showToast(pro ? `${label} is a Pro feature` : `${label} is off for this school`, 'ph-lock-simple',
+        pro && isCustodianDevice() && !isAdminSchool() && !isViewOnly() ? { label: 'About Pro', onClick: openProSheet } : null);
     }
     // The badge on a feature's page: Testing / Pro / Pro trial / View only
     function featBadgeHTML(name) {
@@ -16553,6 +16576,8 @@
             <span class="shrink-0 text-[11px] font-bold">${note}</span></li>`;
       }).join('');
       const contact = (featCfg && featCfg.contact) || 'the property custodian of Testing ES, who runs this app';
+      const freeList = ['Inventory and QR labels', 'supply requests and Purchase Requests', featStage('books') === 'pro' ? '' : 'books and the library',
+        featStage('forms') === 'pro' ? '' : 'the government forms', 'works offline'].filter(Boolean).join(' · ');
       body.innerHTML = `
         <div class="rounded-2xl border px-3 py-3 flex items-start gap-3 ${status[0]}" data-pro-status="${ps.pro ? 'pro' : ps.trial ? 'trial' : ps.ended ? 'ended' : 'free'}">
           <i class="ph-bold ${status[1]} text-xl mt-0.5"></i>
@@ -16570,7 +16595,7 @@
             <div class="rounded-2xl bg-white border border-slate-200 p-3" data-plan-card="free">
               <p class="text-sm font-extrabold text-slate-900">Free</p>
               <p class="text-xl font-extrabold text-slate-900 mt-0.5">₱0 <span class="text-[11px] font-semibold text-slate-500">forever · per school</span></p>
-              <p class="text-[11px] text-slate-500 mt-1">Inventory and QR labels · supply requests and Purchase Requests · books and the library · the government forms · works offline. What you use today stays free.</p>
+              <p class="text-[11px] text-slate-500 mt-1">${freeList}. What you use today stays free.</p>
             </div>
             <div class="rounded-2xl bg-white border-2 border-amber-300 p-3" data-plan-card="pro">
               <p class="text-sm font-extrabold text-slate-900 flex items-center gap-1.5"><i class="ph-bold ph-crown text-amber-500"></i>Pro <span class="text-[11px] font-semibold text-slate-500">per school</span></p>
@@ -16699,7 +16724,7 @@
       if (!isAdminDevice() || !cloud.db) return false;
       const F = cloud.sdk, cur = featCfg || {};
       const body = {};
-      ['leave', 'plan', 'bg', 'contact', 'log'].forEach(k => { const v = k in patch ? patch[k] : cur[k]; if (v !== undefined && v !== null) body[k] = v; });
+      ['leave', 'plan', 'attend', 'books', 'forms', 'bg', 'contact', 'log'].forEach(k => { const v = k in patch ? patch[k] : cur[k]; if (v !== undefined && v !== null) body[k] = v; });
       if (logEntry) body.log = [...(cur.log || []), cleanJSON(logEntry)].slice(-100);
       const before = featCfg;
       featCfg = cleanJSON(body);
@@ -24059,7 +24084,7 @@
               <input type="search" id="hdItemsSearch" oninput="headItemsSearch(this.value)" value="${escapeHTML(headItemsQ)}" placeholder="${headItemsFilter === 'BOOKS' ? 'Search titles, authors, subjects, grades' : 'Search items, codes, rooms, property numbers'}" autocomplete="off" spellcheck="false" aria-label="Search the school inventory"
                 class="w-full h-11 pl-9 pr-3 bg-white rounded-xl border border-slate-200 text-sm font-medium outline-none focus:border-brand-500">
             </div>
-            <div class="flex gap-1.5 flex-wrap" role="group" aria-label="Show">${[['ALL', 'All'], ['EQUIPMENT', 'Equipment'], ['CONSUMABLE', 'Supplies'], ['LOW', 'Low stock'], ['BOOKS', `<i class="ph-bold ph-books"></i> Books <span data-head-books-n>${headBooksCount()}</span>`]].map(([k, label]) =>
+            <div class="flex gap-1.5 flex-wrap" role="group" aria-label="Show">${[['ALL', 'All'], ['EQUIPMENT', 'Equipment'], ['CONSUMABLE', 'Supplies'], ['LOW', 'Low stock'], ['BOOKS', `<i class="ph-bold ph-books"></i> Books <span data-head-books-n>${headBooksCount()}</span>`]].filter(([k]) => k !== 'BOOKS' || booksOn()).map(([k, label]) =>
               `<button onclick="headItemsSetFilter('${k}')" data-head-filter="${k}" aria-pressed="${headItemsFilter === k}" class="h-8 px-3 rounded-full border text-xs font-bold inline-flex items-center gap-1 ${headItemsFilter === k ? 'bg-brand-600 border-brand-600 text-white' : 'bg-white border-slate-200 text-slate-700'}">${label}</button>`).join('')}</div>
           </div>
           <div id="hdItemsList" class="rounded-2xl bg-white border border-slate-200 divide-y divide-slate-100 overflow-hidden">${headItemsListHTML()}</div>
@@ -24067,7 +24092,7 @@
     }
     function headItemsListHTML() {
       const q = headItemsQ.trim().toLowerCase();
-      if (headItemsFilter === 'BOOKS') return headBooksListHTML(q);
+      if (headItemsFilter === 'BOOKS') { if (!booksOn()) headItemsFilter = 'ALL'; else return headBooksListHTML(q); }
       const inInv = i => i.qty > 0 || getUnits(i.code).length > 0 || !!headMarkOf(i.code);
       const match = i => !q || `${i.name} ${i.code} ${i.note || ''} ${i.category || ''} ${getUnits(i.code).map(u => `${u.no || ''} ${u.serial || ''} ${u.to || ''}`).join(' ')}`.toLowerCase().includes(q);
       const kind = i => headItemsFilter === 'ALL' || (headItemsFilter === 'LOW' ? i.qty <= i.minQty && i.minQty > 0 : i.type === headItemsFilter);
@@ -26749,9 +26774,9 @@ ${sheet.merges && sheet.merges.length ? `<mergeCells count="${sheet.merges.lengt
       return `
         <div class="space-y-3" data-t-more>
           ${row("setTeacherTab('stock')", 'ph-package', 'bg-emerald-50 text-emerald-700', 'School stock', 'Supplies left at the school · take or ask for some', 'stock')}
-          ${row("setTeacherTab('library')", 'ph-books', 'bg-violet-50 text-violet-700', 'Library', 'Find a book · see what is free and where', 'library')}
+          ${booksOn() ? row("setTeacherTab('library')", 'ph-books', 'bg-violet-50 text-violet-700', 'Library', 'Find a book · see what is free and where', 'library') : ''}
           ${leaveOn() ? row("setTeacherTab('leave')", 'ph-calendar-check', 'bg-cyan-50 text-cyan-700', 'Leave', 'Apply for leave · CS Form 6 · leave credits', 'leave') : ''}
-          ${isLibrarianDevice() ? row('openBooksView()', 'ph-book-open-text', 'bg-indigo-50 text-indigo-600', 'Library desk', 'Titles, places, lending and classes (librarian)', 'desk') : ''}
+          ${booksOn() && isLibrarianDevice() ? row('openBooksView()', 'ph-book-open-text', 'bg-indigo-50 text-indigo-600', 'Library desk', 'Titles, places, lending and classes (librarian)', 'desk') : ''}
         </div>`;
     }
     // The dot on More: something new under Library or Leave (phones)
@@ -26778,6 +26803,8 @@ ${sheet.merges && sheet.merges.length ? `<mergeCells count="${sheet.merges.lengt
       if (teacherTab === 'leave' && !lvOn) teacherTab = 'today';
       const calOn = planOn();
       if (teacherTab === 'calendar' && !calOn) teacherTab = 'today';
+      const bkOn = booksOn();
+      if (teacherTab === 'library' && !bkOn) teacherTab = 'today';
       const tab = teacherTab;
       document.getElementById('rqTitle').textContent = T_TITLES[tab] || T_TITLES.requests;
       setTimeout(renderTeacherAvatars, 0);
@@ -26787,7 +26814,8 @@ ${sheet.merges && sheet.merges.length ? `<mergeCells count="${sheet.merges.lengt
       nav.classList.toggle('grid-cols-5', calOn);
       document.getElementById('rqTab-calendar').classList.toggle('hidden', !calOn);
       document.getElementById('rqTab-leave').classList.toggle('hidden', !lvOn);
-      document.getElementById('rqTab-desk').classList.toggle('hidden', !isLibrarianDevice());
+      document.getElementById('rqTab-library').classList.toggle('hidden', !bkOn);
+      document.getElementById('rqTab-desk').classList.toggle('hidden', !bkOn || !isLibrarianDevice());
       const sub = T_MORE.includes(tab);
       const back = document.getElementById('rqBack');
       back.classList.toggle('hidden', !sub);
@@ -29443,6 +29471,7 @@ ${sheet.merges && sheet.merges.length ? `<mergeCells count="${sheet.merges.lengt
       bkStop();
       if (!reqRole) { bkLoadLocal(); return; }
       if (!bkOnline() || isIncomingDevice()) return;
+      if (!booksOn()) return;   // Books & Library is off for this school
       if (isHeadDevice()) { if (headMe && headMe.status === 'active') bkHeadListen(); return; }
       if (isCustodianDevice() && (viewOnlyEnded() || assistantRemoved())) return;
       const F = cloud.sdk, uid = bkMe();
@@ -29527,7 +29556,7 @@ ${sheet.merges && sheet.merges.length ? `<mergeCells count="${sheet.merges.lengt
     }
     // The School Head: the library catalogue and the places, to read (Items tab · Books)
     function bkHeadListen() {
-      if (!bkOnline() || !isHeadDevice() || bk.headOn) return;
+      if (!bkOnline() || !isHeadDevice() || bk.headOn || !booksOn()) return;
       bk.headOn = true;
       const F = cloud.sdk;
       const fail = what => err => { console.warn(what, err); bk.error = cloudErrorText(err); bk.indexLoaded = true; bkRender(); };
@@ -29772,6 +29801,7 @@ ${sheet.merges && sheet.merges.length ? `<mergeCells count="${sheet.merges.lengt
 
     // ---- The Books page (custodian, assistant, librarian) ----------------------------------
     function openBooksView(tab) {
+      if (!booksOn()) { featLocked('Books & Library', 'books'); return; }
       if (tab) bkTab = tab;
       if (isTeacherDevice() && !isLibrarianDevice()) { switchMainView('REQUESTER'); setTeacherTab('library'); return; }
       if (bkLocal() && !bk.loaded) bkLoadLocal();
@@ -31023,7 +31053,7 @@ ${sheet.merges && sheet.merges.length ? `<mergeCells count="${sheet.merges.lengt
       const box = document.getElementById('homeBooksCard');
       if (!box) return;
       if (bkLocal() && !bk.loaded) bkLoadLocal();
-      const show = (isCustodianDevice() || bkLocal()) && !isViewOnly() && bkBooks().length > 0;
+      const show = booksOn() && (isCustodianDevice() || bkLocal()) && !isViewOnly() && bkBooks().length > 0;
       box.classList.toggle('hidden', !show);
       if (!show) { box.innerHTML = ''; return; }
       const st = bkStats();
@@ -32052,6 +32082,7 @@ ${sheet.merges && sheet.merges.length ? `<mergeCells count="${sheet.merges.lengt
       localStorage.setItem(COA_KEY, JSON.stringify(keep));
     }
     function openCoa(page = 'home') {
+      if (!formsOn()) { featLocked('Government forms', 'forms'); return; }
       closeMoreMenu();
       COA_TRANSIENT.forEach(k => delete coaOpts[k]);
       coaLostSel = null;
@@ -34140,6 +34171,10 @@ ${sheet.merges && sheet.merges.length ? `<mergeCells count="${sheet.merges.lengt
 
     // Newest first. Add an entry when a release changes something people will notice.
     const WHATS_NEW = [
+      { id: '2026-11-books-forms-switches', date: 'Nov 2026', title: 'Admin panel: switches for Books & Library and Government forms', points: [
+        'Two more switches in the Admin panel — Books & Library, and Government forms. Both stay at Everyone, so nothing changes for any school unless the admin moves a switch.',
+        'Fixed: the Attendance switch did not save when moved to Pro or Everyone. It does now.',
+      ], icon: 'ph-toggle-right' },
       { id: '2026-11-pro-plans', date: 'Nov 2026', title: 'Pro plans and prices, and a reminder before Pro ends', points: [
         'More → Pro now shows the plans like other apps: Free (₱0 forever — what you use today stays free) and Pro at ₱99 a month, ₱329 every 3 months or ₱999 a year, per school. Payment stays outside the app.',
         "A school whose Pro is ending is reminded 7 days before, 2 days before and on the last day — before, that was only for the free trial. When Pro ends, what you saved stays, view only.",

@@ -201,6 +201,38 @@ try {
   await ev(a, () => setAdminLogFilter('school'));
   check(await ev(a, () => document.querySelectorAll('[data-admin-log="school"]').length === 4 && !document.querySelector('[data-admin-log="switch"]')), 'Activity · Pro & trials: 4');
 
+  out('9b the Attendance switch saves; Books & Library and Government forms are switches too');
+  await ev(a, () => setAdminTab('features'));
+  check(await ev(a, () => !!document.querySelector('[data-feat="attend"][data-feat-now="testing"]')), 'Attendance: at Testing');
+  check(await ev(a, () => !!document.querySelector('[data-feat="books"][data-feat-now="all"]') && !!document.querySelector('[data-feat="forms"][data-feat-now="all"]')), 'Books & Library and Government forms: at Everyone by default');
+  await ev(a, () => document.querySelector('[data-feat-stage="attend:pro"]').click());
+  check(await waitNode(() => (doc('appConfig/features').attend || {}).stage === 'pro'), 'saved: attend = Pro (the switch saves now)');
+  await ev(a, () => document.querySelector('[data-feat-stage="attend:testing"]').click());
+  check(await waitNode(() => (doc('appConfig/features').attend || {}).stage === 'testing'), 'and back to Testing');
+  check(await ev(b, () => booksOn() && formsOn() && moreBooksItem.style.display !== 'none' && moreCoaItem.style.display !== 'none'), 'Free school: Books and Government forms on, in More');
+  await ev(a, () => document.querySelector('[data-feat-stage="books:pro"]').click());
+  check(await waitNode(() => (doc('appConfig/features').books || {}).stage === 'pro'), 'saved: books = Pro');
+  await until(b, () => !booksOn(), 'Free school: Books off');
+  check(await ev(b, () => { const c = document.querySelector('[data-home-books]'); return moreBooksItem.style.display === 'none' && (!c || c.style.display === 'none'); }), 'More and Home: no Books & Library');
+  await ev(b, () => openBooksView());
+  check(await ev(b, () => activeMainView !== 'BOOKS' && /Pro feature/.test(document.getElementById('appToast').innerText)), 'the Books page stays shut (“a Pro feature”)');
+  await until(t, () => !booksOn(), 'the teacher: Books off too');
+  await ev(t, () => setTeacherTab('stock'));
+  check(await ev(t, () => document.getElementById('rqTab-library').classList.contains('hidden') && document.getElementById('rqTab-desk').classList.contains('hidden')), 'teacher: no Library or desk tab');
+  check(await refused(b, (F, s) => F.setDoc(F.doc(cloud.db, 'schools', s, 'books', 'test-x'), { title: 'Test book', copies: 1 }), sB), 'rules: the Free school can’t write books any more');
+  check(await ev(a, () => booksOn() && document.getElementById('sideBooks').style.display !== 'none'), 'the admin school keeps Books');
+  await ev(a, () => document.querySelector('[data-feat-stage="books:all"]').click());
+  await until(b, () => booksOn(), 'Books back at Everyone');
+  check(await ev(b, () => moreBooksItem.style.display !== 'none'), 'Free school: Books back in More');
+  await ev(a, () => document.querySelector('[data-feat-stage="forms:pro"]').click());
+  check(await waitNode(() => (doc('appConfig/features').forms || {}).stage === 'pro'), 'saved: forms = Pro');
+  await until(b, () => !formsOn(), 'Free school: Government forms off');
+  check(await ev(b, () => moreCoaItem.style.display === 'none'), 'More: no Government forms');
+  await ev(b, () => openCoa());
+  check(await ev(b, () => document.getElementById('coaModal').classList.contains('hidden') && /Pro feature/.test(document.getElementById('appToast').innerText)), 'the forms sheet stays closed (“a Pro feature”)');
+  await ev(a, () => document.querySelector('[data-feat-stage="forms:all"]').click());
+  await until(b, () => formsOn(), 'forms back at Everyone');
+
   out('10 on a phone: More → Admin panel, the school opens in its card');
   await a.setViewport({ width: 390, height: 844 });
   await sleep(300);
@@ -218,7 +250,7 @@ try {
 
   // (when the admin clears the trial or Pro, or turns a feature off, an open Leave or Calendar listener is refused before the school's
   // change reaches the phone, which then stops it)
-  const bad = backend.denied.filter(d => !/features write|Pro and the trial|leave create|leave:|read leave|read planYears|read ppas/.test(d));
+  const bad = backend.denied.filter(d => !/features write|Pro and the trial|leave create|leave:|read leave|read planYears|read ppas|book|loans|classBooks/.test(d));
   check(!bad.length, `no refused writes besides the test’s own (${bad.join(' | ').slice(0, 400)})`);
   check(!errors.length, `no page errors (${errors.join(' | ').slice(0, 300)})`);
   await sleep(100);

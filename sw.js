@@ -20,7 +20,7 @@
  *   downloaded right away and a phone notification says it is ready.
  * Inventory data itself lives in localStorage and never touches this cache.
  */
-const CACHE = 'custodianpro-877f6aca4a1b';
+const CACHE = 'custodianpro-8b0d6d31a3f9';
 const PRECACHE_URLS = [
     "./",
     "./index.html",

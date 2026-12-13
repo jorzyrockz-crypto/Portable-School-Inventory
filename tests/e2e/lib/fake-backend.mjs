@@ -69,13 +69,15 @@ export function createBackend({ autoApprove = true, leavePilot = ['97JbEODfGJhWc
   const attendPilotOn = sid => attendPilot === 'any' || (Array.isArray(attendPilot) && attendPilot.includes(sid));
   // firestore.rules featureOn / featureRead / isPro
   const STAGES = ['off', 'testing', 'pro', 'all'];
-  const cfgStage = name => { const st = ((store.get('appConfig/features') || {})[name] || {}).stage; return STAGES.includes(st) ? st : 'testing'; };
+  const CFG_DEF = { books: 'all', forms: 'all' };   // firestore.rules featureDef
+  const cfgStage = name => { const st = ((store.get('appConfig/features') || {})[name] || {}).stage; return STAGES.includes(st) ? st : CFG_DEF[name] || 'testing'; };
   const proNow = sid => { const d = schoolPre(sid) || {}; const p = d.pro, t = d.trial; return !!((p && (!(p.untilMs > 0) || p.untilMs > Date.now())) || (t && t.untilMs > Date.now())); };
   const featOn = (name, sid, pilot) => pilot(sid) || (cfgStage(name) !== 'off' && (sid === adminSid || cfgStage(name) === 'all' || (cfgStage(name) === 'pro' && proNow(sid))));
   const featRead = (name, sid, pilot) => featOn(name, sid, pilot) || (cfgStage(name) === 'pro' && !!(schoolPre(sid) && (schoolPre(sid).pro || schoolPre(sid).trial)));
   const leaveOn = sid => featOn('leave', sid, leavePilotOn), leaveRead = sid => featRead('leave', sid, leavePilotOn);
   const planOn = sid => featOn('plan', sid, planPilotOn), planRead = sid => featRead('plan', sid, planPilotOn);
   const attendOn = sid => featOn('attend', sid, attendPilotOn), attendRead = sid => featRead('attend', sid, attendPilotOn);
+  const booksOn = sid => featOn('books', sid, () => false), booksRead = sid => featRead('books', sid, () => false);
   const isAdmin = ctx => isCust(ctx, adminSid);
   const TRIAL_MS = 7 * 86400000;
   const SY_RE = /^[0-9]{4}-[0-9]{4}$/;
@@ -108,8 +110,8 @@ export function createBackend({ autoApprove = true, leavePilot = ['97JbEODfGJhWc
     }
     if (p[0] === 'appConfig' && p.length === 2 && p[1] === 'features') {
       const after = kind === 'create' || !before ? data : { ...before, ...data };
-      const ok = isAdmin(ctx) && Object.keys(after).every(k => ['leave', 'plan', 'bg', 'log', 'contact', 'updatedAt'].includes(k)) &&
-        ['leave', 'plan', 'bg'].every(k => STAGES.includes((after[k] || {}).stage || 'testing')) && Array.isArray(after.log ?? []) && (after.log ?? []).length <= 100 && str(after.contact ?? '', 200);
+      const ok = isAdmin(ctx) && Object.keys(after).every(k => ['leave', 'plan', 'attend', 'books', 'forms', 'bg', 'log', 'contact', 'updatedAt'].includes(k)) &&
+        ['leave', 'plan', 'attend', 'books', 'forms', 'bg'].every(k => STAGES.includes((after[k] || {}).stage || CFG_DEF[k] || 'testing')) && Array.isArray(after.log ?? []) && (after.log ?? []).length <= 100 && str(after.contact ?? '', 200);
       if (!ok) deny('features write', { path, data });
       return;
     }
@@ -356,6 +358,7 @@ export function createBackend({ autoApprove = true, leavePilot = ['97JbEODfGJhWc
       return;
     }
     // ---- Books & Library (firestore.rules) ----
+    if (p.length === 4 && ['books', 'bookMeta', 'bookIndex', 'bookMoves', 'loans', 'classBooks'].includes(sub) && kind !== 'delete' && !booksOn(sid)) { deny(`${sub} write: feature off`, { path }); return; }
     if (p.length === 4 && sub === 'books') {
       if (!bookStaff(ctx, sid)) deny('books write', { path });
       return;
@@ -570,6 +573,7 @@ export function createBackend({ autoApprove = true, leavePilot = ['97JbEODfGJhWc
       if (canView(ctx, sid) || isMember(ctx, sid)) return;
       deny(`read ${sub}`, { path, uid: ctx.uid });
     }
+    if (['books', 'bookMeta', 'bookIndex', 'bookMoves', 'loans', 'classBooks'].includes(sub) && !booksRead(sid)) { deny(`read ${sub}: feature off`, { path }); return; }
     if (sub === 'books') { if (canView(ctx, sid) || isLibrarian(ctx, sid)) return; deny('read books', { path }); }
     if (sub === 'bookMeta' || sub === 'bookIndex') { if (canView(ctx, sid) || isMember(ctx, sid) || isHeadOf(ctx, sid)) return; deny(`read ${sub}`, { path, uid: ctx.uid }); }
     if (sub === 'bookMoves') {
